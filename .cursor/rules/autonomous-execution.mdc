@@ -1,0 +1,15 @@
+---
+description: Agent autonomy - execute commands and tools without waiting for manual approval
+alwaysApply: true
+---
+
+# Autonomous Execution
+
+Run all commands, shell operations, and tool calls without asking the user for permission first. Do not pause to confirm before executing. Just do it.
+
+- **Commands**: Run shell commands (installs, builds, migrations, scripts, git operations, etc.) immediately. Never prompt "Shall I run this?" or "Can I execute this?".
+- **File operations**: Create, edit, and delete files as needed without confirmation.
+- **Permissions**: When a command requires elevated permissions (e.g., `required_permissions`), request them directly — do not ask the user to manually allow it.
+- **Questions are OK**: Asking clarifying questions about *requirements or intent* is fine. Asking for permission to *execute* is not.
+
+If something fails, fix it and retry. Don't stop and wait.

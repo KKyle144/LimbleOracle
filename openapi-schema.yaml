@@ -1,0 +1,159 @@
+openapi: 3.1.0
+info:
+  title: Limble Oracle
+  description: Company knowledge and product intelligence webhook
+  version: 1.2.0
+servers:
+  - url: https://limble.app.n8n.cloud/webhook
+paths:
+  /limble-oracle:
+    post:
+      operationId: callLimbleOracle
+      x-openai-isConsequential: false
+      summary: Query Limble product knowledge, API docs, help articles, Confluence, and security docs
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - operation
+              properties:
+                operation:
+                  type: string
+                  enum:
+                    - ping
+                    - search_knowledge_base
+                    - search_confluence
+                    - get_confluence_page
+                    - refresh_knowledge_base
+                    - get_refresh_status
+                  description: The operation to perform
+                query:
+                  type: string
+                  description: Search query text. Required for search_knowledge_base and search_confluence.
+                source:
+                  type: string
+                  enum:
+                    - api_docs
+                    - help_articles
+                    - security_docs
+                  description: Optional source filter for search_knowledge_base. Omit to search all sources.
+                page_id:
+                  type: string
+                  description: Confluence page ID. Required for get_confluence_page when fetching by ID.
+                page_title:
+                  type: string
+                  description: Confluence page title. Alternative to page_id for get_confluence_page.
+                max_results:
+                  type: integer
+                  default: 5
+                  description: Maximum number of results to return. Optional for search operations. Defaults to 5.
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    description: Status indicator, either ok or error
+                  operation:
+                    type: string
+                    description: The operation that was performed
+                  message:
+                    type: string
+                    description: Human-readable status message or error description
+                  results:
+                    type: array
+                    description: Search results (search_knowledge_base, search_confluence)
+                    items:
+                      type: object
+                      properties:
+                        title:
+                          type: string
+                        excerpt:
+                          type: string
+                          description: Text snippet showing the search match context (search_confluence only)
+                        content:
+                          type: string
+                          description: Full text content (search_knowledge_base only)
+                        source:
+                          type: string
+                          description: Origin of the result (api_docs, help_articles, security_docs)
+                        url:
+                          type: string
+                        score:
+                          type: number
+                          description: Relevance score (search_knowledge_base only)
+                        space:
+                          type: string
+                          description: Confluence space name (search_confluence only)
+                        page_id:
+                          type: string
+                          description: Confluence page ID (search_confluence only). Can be passed to get_confluence_page.
+                        last_updated:
+                          type: string
+                          description: "Date of last update (YYYY-MM-DD). Available for all sources: ISO 8601 timestamp for search_confluence; approximate date derived from source metadata for search_knowledge_base (api_docs uses Postman updatedAt, help_articles uses Intercom's relative date, security_docs uses script review date). Empty string if unavailable."
+                  page:
+                    type: object
+                    description: Full page content (get_confluence_page only)
+                    properties:
+                      id:
+                        type: string
+                        description: Confluence page ID
+                      title:
+                        type: string
+                      space:
+                        type: string
+                        description: Confluence space name
+                      content:
+                        type: string
+                        description: Clean text content of the page (HTML stripped)
+                      url:
+                        type: string
+                      last_updated:
+                        type: string
+                  received:
+                    type: object
+                    description: Echo of received parameters (ping only)
+                  refresh_log:
+                    type: object
+                    description: Result of the last knowledge base refresh (get_refresh_status only)
+                    properties:
+                      completed_at:
+                        type: string
+                        description: ISO 8601 timestamp when the last refresh completed
+                      sources:
+                        type: object
+                        description: Per-source refresh status
+                        properties:
+                          api_docs:
+                            type: object
+                            properties:
+                              status:
+                                type: string
+                                description: "unchanged, updated, or error"
+                              count:
+                                type: integer
+                                description: Number of documents in this source after refresh
+                          help_articles:
+                            type: object
+                            properties:
+                              status:
+                                type: string
+                              count:
+                                type: integer
+                          security_docs:
+                            type: object
+                            properties:
+                              status:
+                                type: string
+                              count:
+                                type: integer
+                  timestamp:
+                    type: string
+                    description: ISO 8601 timestamp

@@ -8,7 +8,7 @@
 
 A Custom GPT ("Limble Oracle") that serves as a company knowledge and product intelligence agent for Ken Kyle (ken.kyle@limblecmms.com).
 
-Architecture: Custom GPT with GPT Actions → n8n webhooks → third-party services + vector DB → structured JSON response → GPT synthesizes into natural language for the user.
+Architecture: Custom GPT with GPT Actions → n8n webhooks → third-party services + keyword search knowledge base → structured JSON response → GPT synthesizes into natural language for the user.
 
 **GPT type:** Custom GPT (not a Project, not Custom Instructions — those don't support GPT Actions).
 
@@ -20,10 +20,11 @@ Architecture: Custom GPT with GPT Actions → n8n webhooks → third-party servi
 
 | Domain | Limble Oracle | myAgent |
 |---|---|---|
-| API documentation | Lookup, search, explain endpoints | — |
+| API documentation | Lookup, search, explain endpoints (apidocs.limblecmms.com) | — |
+| Help articles | Search, reference (help.limblecmms.com) | — |
+| Security docs | Search, reference (trust.limblecmms.com) | — |
 | Confluence | Page search, space browsing, product specs | — |
-| Jira | What shipped recently, release history, feature/epic queries | Ken's assigned tickets, Ken's sprint |
-| Slack | Product channels, engineering updates, announcements | Ken's @mentions, DMs |
+| Slack | Product channels, engineering updates (future — blocked) | Ken's @mentions, DMs |
 | Weekly digest email | Autonomous scheduled email summarizing changes | — |
 | Gmail | Sends digest emails | Ken's inbox, read/unread |
 | Google Calendar | — | Ken's schedule, create events |
@@ -34,14 +35,13 @@ Architecture: Custom GPT with GPT Actions → n8n webhooks → third-party servi
 
 ## Session Plan — Where We Are
 
-| Session | Goal | Status |
+| Milestone | Goal | Status |
 |---|---|---|
-| 1 | Architecture setup — n8n webhook + Custom GPT shell | Pending |
-| 2 | API Documentation RAG pipeline | Pending |
-| 3 | Confluence integration | Pending |
-| 4 | Jira product-level queries | Pending |
-| 5 | Slack product channel monitoring | Blocked — admin approval pending |
-| 6 | Weekly digest email | Pending |
+| 1 | Foundation — n8n webhook + Custom GPT shell | **Complete** |
+| 2 | Confluence integration | **Complete** |
+| 3 | Knowledge Base — API docs, help articles, security docs | **Complete** — infrastructure + API docs (186 endpoints) + help articles (184 articles) + security docs (8 documents) seeded (378 total), end-to-end tested, weekly auto-refresh + manual GPT trigger live |
+| 4 | Slack product channel monitoring | Future Enhancement |
+| 5 | Weekly digest email | Future Enhancement |
 
 **To start a session:** find its entry in the Session Detail section below, read the goal and steps, then execute.
 
@@ -62,11 +62,12 @@ Architecture: Custom GPT with GPT Actions → n8n webhooks → third-party servi
 - GPT receives JSON and synthesizes into natural language
 - Separate scheduled workflows run autonomously (weekly digest, doc refresh)
 
-### RAG pipeline (API docs)
-- Scheduled n8n workflow fetches API documentation on a weekly cron
-- Documents are chunked and embedded, then stored in a vector database
-- At query time, the `lookup_api_docs` operation does semantic search against the vector DB
-- Returns relevant doc sections in the n8n response — GPT gets actual content, not guesses
+### Knowledge base pipeline
+- Scheduled n8n workflow scrapes API docs, help articles, and security docs on a weekly cron
+- Documents are chunked at logical boundaries and stored as text + metadata in the main workflow's `staticData` (via n8n API)
+- At query time, the `search_knowledge_base` operation uses TF-IDF keyword search to find relevant chunks
+- ChatGPT handles semantic understanding on both ends: interpreting the user's question into precise search terms, then synthesizing results into natural language
+- No external vector DB or embedding API needed — all search logic runs in n8n Code nodes
 
 ### Key principles
 - Instructions field = behavior logic only
@@ -81,12 +82,13 @@ Architecture: Custom GPT with GPT Actions → n8n webhooks → third-party servi
 
 | Service | Status | Notes |
 |---|---|---|
-| Confluence | ✅ Connected | Ken Kyle, domain: limble.atlassian.net. Same credentials as Jira. Connectivity confirmed in myAgent Session 1. |
-| Jira | ✅ Connected | Ken Kyle, domain: limble.atlassian.net. Same credentials. Used here for product-level queries (not personal tickets). |
+| Confluence | ✅ Connected | Ken Kyle, domain: limble.atlassian.net. Connectivity confirmed in myAgent Session 1. |
+| API Docs | ✅ Confirmed | `https://apidocs.limblecmms.com` — primary source of truth, changes frequently. Public scrape. |
+| Help Articles | ✅ Confirmed | `https://help.limblecmms.com/en/` — secondary context source. Public scrape (Intercom-powered). |
+| Security Docs | ✅ Confirmed | `https://trust.limblecmms.com` — Drata Trust Center. Public scrape. |
 | Gmail | ✅ Connected | ken.kyle@limblecmms.com. Used here only for sending weekly digest emails. |
-| Slack | ⏳ Blocked | App created (myAgent), pending workspace admin approval. No bot token yet. Used here for product channel monitoring. |
-| API Docs source | ⏳ TBD | Need to identify the URL or source for Limble API documentation (OpenAPI spec, docs site, etc.). |
-| Vector DB | ⏳ TBD | Options: Pinecone (managed, mature), Supabase pgvector (free tier), Qdrant (open-source). Decision deferred. |
+| Slack | ⏳ Future Enhancement | App created (myAgent), pending workspace admin approval. |
+| Knowledge Base | ✅ Infrastructure ready, all 3 sources loaded | TF-IDF keyword search in n8n Code nodes. Documents stored in workflow `staticData` via n8n API. 186 API doc endpoints + 184 help articles + 9 security docs seeded (379 total). No external vector DB — no additional cost or service accounts. |
 
 ---
 
@@ -125,17 +127,41 @@ Architecture: Custom GPT with GPT Actions → n8n webhooks → third-party servi
 - **Scopes configured:** `channels:read`, `users:read`, `chat:write`
 - **Next step:** When admin approves → api.slack.com/apps → myAgent → OAuth & Permissions → Install to Workspace → copy xoxb- token → add here
 
-### Vector DB
-- **Provider:** TBD — deferred decision
-- **Options under consideration:**
-  - **Pinecone** — managed service, most mature n8n integration, generous free tier
-  - **Supabase pgvector** — PostgreSQL-based, free tier friendly, good if already using Supabase
-  - **Qdrant** — open-source, self-hostable, strong n8n support
-- **Credentials:** To be added once provider is selected
+### Postman API (for API docs collection)
+- **Account:** ken.kyle@limble.com (free plan)
+- **API Key:** See `POSTMAN_API_KEY` in `.env`
+- **Collection UID:** See `POSTMAN_COLLECTION_UID` in `.env`
+- **Collection:** Limble API V2 (forked from limbleapiqa public workspace)
+- **Original collection:** `5190375-ad21a7d0-42d7-4a14-991b-f2e9d2a709a8`
+- **Usage:** Scraper script fetches collection JSON via `GET https://api.getpostman.com/collections/{uid}` to extract endpoint documentation
+
+### Knowledge Base Storage
+- **Provider:** n8n workflow `staticData` (no external service)
+- **Architecture:** Documents stored as text + metadata in the main webhook workflow's `staticData` field, read/written via n8n API from Code nodes
+- **Search:** TF-IDF keyword search computed in Code nodes — no embeddings or external AI APIs needed
+- **Content hashing:** cyrb53 hash per document for weekly change detection
+- **Why not a vector DB:** Org policy prohibits creating accounts for external services. Keyword search works well for technical documentation because users and ChatGPT use precise terminology. ChatGPT acts as the semantic layer — it translates natural language queries into good search terms and synthesizes results.
+- **Constraint:** `this.getWorkflowStaticData('global')` is NOT available in n8n Code node v2. Instead, Code nodes read/write staticData via the n8n REST API (`GET/PUT /api/v1/workflows/{id}`).
+
+### OpenAI API
+- **API Key:** See `OPENAI_API_KEY` in `.env`
+- **Status:** Key created but **billing not enabled** — cannot make API calls. Kept for future use if billing is approved.
+- **Note:** Not currently used. Knowledge base uses keyword search instead of embeddings.
 
 ### API Documentation Source
-- **URL:** TBD — need to identify where Limble API docs live (OpenAPI spec URL, developer portal, etc.)
-- **Format:** TBD (OpenAPI/Swagger YAML/JSON, HTML docs site, markdown, etc.)
+- **URL:** `https://apidocs.limblecmms.com`
+- **Format:** HTML docs site (public, scrapeable)
+- **Role:** Primary source of truth for all API questions. Changes frequently.
+
+### Help Articles Source
+- **URL:** `https://help.limblecmms.com/en/`
+- **Platform:** Intercom Help Center
+- **Role:** Secondary context — functional explanations, use cases, workflows. Does not override API docs.
+
+### Security Docs Source
+- **URL:** `https://trust.limblecmms.com`
+- **Platform:** Drata Trust Center
+- **Role:** Security posture, compliance, certifications. Public pages only.
 
 ---
 
@@ -143,8 +169,8 @@ Architecture: Custom GPT with GPT Actions → n8n webhooks → third-party servi
 
 | ID | Name | URL | Status |
 |---|---|---|---|
-| TBD | Limble Oracle — Main Webhook | — | To be created (Session 1) |
-| TBD | Limble Oracle — Doc Refresh (weekly cron) | — | To be created (Session 2) |
+| V2adW0EuNIIDwr1i | Limble Oracle — Main Webhook | [Open in n8n](https://limble.app.n8n.cloud/workflow/V2adW0EuNIIDwr1i) | **Active** — Webhook: `https://limble.app.n8n.cloud/webhook/limble-oracle` |
+| 4LOYUPqO4hlHrPDm | Limble Oracle — Doc Refresh | [Open in n8n](https://limble.app.n8n.cloud/workflow/4LOYUPqO4hlHrPDm) | **Active** — Schedule: Sunday 10:00 UTC (3:00 AM MST / 4:00 AM MDT). Webhook: `https://limble.app.n8n.cloud/webhook/doc-refresh` |
 | TBD | Limble Oracle — Weekly Digest (weekly cron) | — | To be created (Session 6) |
 
 ---
@@ -231,6 +257,38 @@ const r = await this.helpers.httpRequest({
 |---|---|---|
 | myAgent — Google OAuth2 | googleOAuth2Api | `4ImyZdi42UyocVQu` |
 
+### Atlassian auth pattern (no n8n credential needed)
+- Auth is hardcoded directly in Code nodes using `this.helpers.httpRequest()` with a Basic auth header
+- Token sourced from myAgent Connectivity Test workflow (ID: `X1fae7wurRQmUkUB`)
+- Pattern: `Buffer.from('email:token').toString('base64')` → `Authorization: Basic <encoded>`
+- This avoids needing n8n Variables or n8n Credentials for Atlassian
+
+### Code node staticData access (CRITICAL)
+- `this.getWorkflowStaticData('global')` is **NOT available** in Code node v2 — it throws `this.getWorkflowStaticData is not a function`
+- To read/write workflow staticData from a Code node, use the n8n REST API via `this.helpers.httpRequest()`:
+```javascript
+// READ: fetch workflow, parse staticData
+const wfResp = await this.helpers.httpRequest({
+  method: 'GET',
+  url: 'https://limble.app.n8n.cloud/api/v1/workflows/WORKFLOW_ID',
+  headers: { 'X-N8N-API-KEY': N8N_KEY },
+  returnFullResponse: true, ignoreHttpStatusErrors: true
+});
+const wf = typeof wfResp.body === 'string' ? JSON.parse(wfResp.body) : wfResp.body;
+const staticData = typeof wf.staticData === 'string' ? JSON.parse(wf.staticData) : (wf.staticData || {});
+
+// WRITE: modify staticData, PUT back
+staticData.myKey = myValue;
+const putPayload = { name: wf.name, nodes: wf.nodes, connections: wf.connections, settings: wf.settings, staticData: staticData };
+await this.helpers.httpRequest({
+  method: 'PUT', url: '...same URL...',
+  headers: { 'X-N8N-API-KEY': N8N_KEY, 'Content-Type': 'application/json' },
+  body: JSON.stringify(putPayload),
+  returnFullResponse: true, ignoreHttpStatusErrors: true
+});
+```
+- N8N_API_KEY must be hardcoded in the Code node (same pattern as Atlassian auth)
+
 ### Python helper pattern for building and pushing workflow updates
 ```python
 import json, subprocess
@@ -256,128 +314,185 @@ with open('/tmp/payload.json', 'w') as f:
 
 ## Session Detail
 
-### Session 1 — Architecture Setup
+> Full step-by-step breakdown is in [BUILD_PLAN.md](BUILD_PLAN.md). Below is a summary for quick reference.
 
-**Goal:** Create the n8n webhook workflow and Custom GPT shell for Limble Oracle. Same pattern as myAgent Session 2 + 2b.
+### Milestone 1 — Foundation (n8n Webhook + Custom GPT Shell) — COMPLETE
 
-**Steps:**
-1. Create n8n workflow `Limble Oracle — Main Webhook` with: Webhook node → Parse + Validate (Code) → Route Operation (Switch) → Respond to Webhook
-2. Activate workflow, record webhook URL here
-3. Create Custom GPT "Limble Oracle" in ChatGPT
-4. Create OpenAPI schema (`openapi-schema.yaml`) with initial operations
-5. Wire GPT Action to the webhook
-6. Test end-to-end with a simple echo/ping operation
+**Goal:** Create the n8n webhook workflow and Custom GPT shell. Steps 1.1–1.12 in BUILD_PLAN.md.
 
-**Operations to define in schema (initial):**
-- `lookup_api_docs` — semantic search over API documentation
+**Completed:**
+- n8n workflow created and activated (ID: `V2adW0EuNIIDwr1i`)
+- Webhook URL: `https://limble.app.n8n.cloud/webhook/limble-oracle`
+- Nodes: Webhook → Parse & Validate → Route Operation (Switch) → Ping Handler / Error / Unknown → Respond to Webhook
+- OpenAPI schema: `openapi-schema.yaml`
+- GPT instructions: `gpt-instructions.md`
+- Custom GPT "Limble Oracle" created in ChatGPT with GPT Action wired to webhook
+- End-to-end ping test: confirmed working
+
+**Operations defined in schema:**
+- `ping` — echo test for round-trip validation
+- `search_knowledge_base` — unified semantic search across API docs, help articles, security docs
 - `search_confluence` — search Confluence by keyword
-- `get_recent_releases` — recently completed Jira tickets/releases
-- `get_channel_summary` — recent messages from specified Slack channels
+- `get_confluence_page` — retrieve full Confluence page by ID or title
+- `refresh_knowledge_base` — manual trigger to re-scrape and re-embed knowledge sources
 
 ---
 
-### Session 2 — API Documentation RAG Pipeline
-
-**Goal:** Build the weekly doc refresh workflow and the `lookup_api_docs` query operation.
-
-**Prerequisites:**
-- Identify the Limble API documentation source URL/format
-- Select and set up a vector DB provider (Pinecone, Supabase pgvector, or Qdrant)
-
-**Steps:**
-1. Create n8n workflow `Limble Oracle — Doc Refresh` with Schedule Trigger (weekly)
-2. Fetch API docs from source (HTTP Request node)
-3. Chunk the documentation into sections (Code node)
-4. Generate embeddings (OpenAI Embeddings node or similar)
-5. Upsert into vector DB (native n8n node for chosen provider)
-6. Add `lookup_api_docs` operation to main webhook workflow:
-   - Receive query from GPT
-   - Generate query embedding
-   - Search vector DB for top-k similar chunks
-   - Return relevant doc sections in response
-7. Test: ask GPT about a specific API endpoint and verify it returns accurate documentation
-
-**Vector DB decision:** Deferred. Options:
-- **Pinecone** — managed, most mature n8n integration, generous free tier
-- **Supabase pgvector** — PostgreSQL-based, free tier friendly
-- **Qdrant** — open-source, self-hostable, strong n8n support
-
----
-
-### Session 3 — Confluence Integration
+### Milestone 2 — Confluence Integration — COMPLETE
 
 **Goal:** Build `search_confluence` and `get_confluence_page` operations.
 
-**Operations to build:**
-- `search_confluence` — search across Confluence spaces by keyword, return page titles + snippets
-- `get_confluence_page` — retrieve full page content by title or page ID
-
-**Notes:**
-- Confluence API is already connected (confirmed in myAgent Session 1)
-- Uses same Atlassian API token as Jira
-- Confluence REST API: `https://limble.atlassian.net/wiki/rest/api/content`
-
----
-
-### Session 4 — Jira Product-Level Queries
-
-**Goal:** Build product-focused Jira operations (distinct from myAgent's personal ticket operations).
-
-**Operations to build:**
-- `get_recent_releases` — tickets completed in the last N days or in a specific release/version
-- `get_epic_status` — all tickets under an epic, with status breakdown
-- `get_feature_history` — search Jira by component, label, or text for feature-related tickets
-
-**Notes:**
-- Same Atlassian credentials as Confluence
-- JQL queries will target project-level filters rather than `assignee = currentUser()`
+**Completed:**
+- Two new branches added to Route Operation switch: `search_confluence`, `get_confluence_page`
+- **Search Confluence** Code node: CQL text search via `/wiki/rest/api/search`, returns titles, excerpts, URLs, page IDs, space names. Post-filters archived pages in JS (`content.status === 'archived'`). Note: `/wiki/rest/api/search` does not support `status` in CQL — filtering is client-side. Overfetches by 20 to compensate.
+- **Get Confluence Page** Code node: fetch by page ID or title via `/wiki/rest/api/content`, strips Confluence storage format HTML to clean readable text, truncates at 4000 chars. Returns error if page is archived (`page.status === 'archived'`).
+- Auth: Basic auth with Atlassian API token (hardcoded in Code nodes, same pattern as myAgent Connectivity Test)
+- Atlassian token stored in `.env` as `ATLASSIAN_API_TOKEN`
+- All tests passing: search returns results, get page by ID works, get page by title works
+- HTML entity decoding handles smart quotes, em/en dashes, ellipsis, and standard entities
 
 ---
 
-### Session 5 — Slack Product Channel Monitoring (requires bot token first)
+### Milestone 3 — Knowledge Base
 
-**Prerequisite:** Bot token (xoxb-) — only available after workspace admin approves myAgent app.
+**Goal:** Build unified knowledge base with keyword search, weekly auto-refresh, and change detection.
 
-**Operations to build:**
-- `get_channel_summary` — recent messages from specified product/engineering channels
-- Summarize by theme/topic, not raw message dump
+**Sources (all confirmed):**
+- API docs: `https://apidocs.limblecmms.com` (primary source of truth)
+- Help articles: `https://help.limblecmms.com/en/` (secondary context)
+- Security docs: `https://trust.limblecmms.com` (Drata Trust Center)
 
-**Channels to monitor (identify with user):**
-- Product announcements
-- Engineering updates
-- Release notes
-- Other TBD
+**Step 3.1 — Infrastructure — COMPLETE**
+
+Architecture decision: No external vector DB or embedding API. Uses TF-IDF keyword search in n8n Code nodes with documents stored in workflow `staticData` via the n8n REST API.
+
+Completed:
+- `search_knowledge_base` branch added to Route Operation switch — Code node performs TF-IDF keyword search with optional `source` filter, reads KB from workflow staticData via n8n API
+- `seed_knowledge_base` branch added — Code node accepts document array, computes content hashes, stores in workflow staticData via n8n API (reusable template for 3.2–3.4 scrapers)
+- Respond nodes wired for both branches
+- Round-trip tested: seeded 5 test documents (2 api_docs, 1 help_articles, 2 security_docs), verified search returns correct results with source filtering
+- All existing operations (ping, search_confluence, get_confluence_page) confirmed still working
+
+Key implementation details:
+- `this.getWorkflowStaticData('global')` is NOT available in Code node v2 — storage uses n8n REST API instead
+- N8N_API_KEY hardcoded in Code nodes (same pattern as Atlassian auth)
+- Content hash uses cyrb53 (53-bit JS hash) for change detection
+- staticData schema: `{ kb: { documents: [{id, text, source, url, title, content_hash}], last_refresh, stats } }`
+
+**Step 3.2 — API Documentation Scraper — COMPLETE**
+
+Crawl strategy: API docs site (`apidocs.limblecmms.com`) is a Postman-published JS SPA — cannot be scraped via HTTP. Instead, fetches the Limble API V2 Postman collection JSON via the Postman API (free account, forked collection).
+
+Completed:
+- Python scraper script: `scripts/seed_api_docs.py` — fetches collection via Postman API, walks folder/request tree, strips HTML descriptions, formats clean text per endpoint
+- 186 endpoint documents extracted and seeded into KB (one doc per endpoint)
+- Each doc includes: method, URL path, category breadcrumb, description (HTML stripped), parameters, request body example, response example
+- Postman API key and collection UID stored in `.env`
+- Updated `seed_knowledge_base` n8n Code node to merge by source — new documents for a source replace only that source's docs, preserving other sources
+- Search verified: "POST asset create new" → `POST /v2/assets`, "webhook endpoints" → all 4 webhook CRUD endpoints, "purchase" → PO endpoints
+
+**Step 3.3 — Help Articles Scraper — COMPLETE**
+
+Crawl strategy: Help center (`help.limblecmms.com`) is an Intercom-powered Next.js SSR site. Homepage `__NEXT_DATA__` JSON contains all 12 collection URLs. Collection pages render article links in HTML (server-side), including subcollection links for nested categories.
+
+Completed:
+- Python scraper script: `scripts/seed_help_articles.py` — crawls homepage for collections, crawls collection + subcollection pages for article URLs, fetches each article page, extracts `<article>` tag content, strips HTML to clean text
+- 184 help articles extracted and seeded into KB (one doc per article)
+- Each doc includes: article title, full cleaned body text, source URL
+- Rate limiting: 1-second delay between requests (per robots.txt `Crawl-delay: 1`)
+- No new dependencies or credentials needed — public site, all stdlib Python
+- Search verified: "preventive maintenance" → relevant PM articles, "work request portal" → portal setup guides, "QR codes printing" → QR label articles
+
+**Step 3.4 — Security Docs Seeder — COMPLETE**
+
+Approach: Drata trust center (`trust.limblecmms.com`) is a JavaScript SPA that cannot be scraped with curl. Content is small and relatively static, so it is pre-structured in the seeder script rather than crawled.
+
+Completed:
+- Python seeder script: `scripts/seed_security_docs.py` — pre-structured trust center content (compliance, monitoring controls, subprocessors), seeds via webhook
+- 8 security docs seeded into KB (one doc per section: compliance/certifications, 6 control categories, subprocessors)
+- Each doc includes: section title, full text content, source URL
+- No new dependencies or credentials needed — pure stdlib Python + curl
+- Search verified: "SOC 2" → compliance doc, "subprocessors" → subprocessors doc, "encryption" → data/infra/product security docs, "penetration test" → app security doc
+
+**Step 3.5 — End-to-End GPT Testing — COMPLETE**
+
+Completed:
+- OpenAPI schema verified: all request params (`query`, `source`, `max_results`) and response fields (`title`, `content`, `source`, `url`, `score`) match the n8n Code node implementation
+- Schema descriptions clarified: `excerpt` and `last_updated` marked as Confluence-only fields
+- Unknown Operation handler updated to list all supported operations (was missing `search_knowledge_base` and `seed_knowledge_base`)
+- 4 webhook curl tests passed: API docs, security docs, help articles, cross-source — all return correct results with proper source filtering
+- `refresh_knowledge_base` correctly falls through to Unknown Operation handler with clear error (implementation pending in 3.6)
+
+**Step 3.6 — Weekly Refresh + Manual Trigger — COMPLETE**
+
+Completed:
+- Doc Refresh workflow created (ID: `4LOYUPqO4hlHrPDm`), activated with Schedule Trigger (Sunday 07:00 UTC) and Webhook Trigger
+- 3 Code nodes: Scrape API Docs (Postman API fetch), Scrape Help Articles (index-page discovery + new-article-only crawl), Compare & Update KB (content hash comparison, selective update, change logging)
+- `refresh_knowledge_base` operation added to main webhook — calls Doc Refresh webhook, responds immediately to GPT with confirmation
+- Change detection works: per-source hash comparison, only updates sources with actual content changes, logs results to `kb.last_refresh_log` in staticData
+- n8n Cloud 60s execution timeout handled by optimizing help articles crawl (index pages only, ~15 requests, new articles fetched on demand vs. full re-crawl)
+- Tested: manual trigger via main webhook, direct webhook trigger, both succeed in ~17 seconds. All existing operations (ping, search_knowledge_base, search_confluence, get_confluence_page) confirmed unaffected
+
+**Milestone 3 — COMPLETE**
+
+**Hardening pass (2026-03-05) — 10 improvements applied (no new services):**
+- `seed_api_docs.py`: BATCH_SIZE (50) was introduced — later discovered to be a bug (see Bug fix pass below; fixed to 500).
+- `seed_security_docs.py`: `SECURITY_DOCS_LAST_REVIEWED` hardcoded to a real date string; no longer stamps today's date on every run.
+- All 3 seeder scripts: now pass `"secret": "lim-seed-8f3a2b91"` in the `seed_knowledge_base` payload.
+- **Parse & Validate n8n node**: added required-parameter validation (`query` required for search ops, `page_id`/`page_title` required for `get_confluence_page`) and a secret guard on `seed_knowledge_base` — unauthorized callers get a clean error instead of routing through.
+- **Search Confluence node**: when all results are archived (empty after filter), returns a descriptive message instead of silently returning 0 results.
+- **Search Knowledge Base node**: `content` field truncated at 1,500 chars per result to keep GPT response payloads manageable.
+- **New `get_refresh_status` operation**: reads `kb.last_refresh_log` from staticData and returns per-source status, counts, and timestamps. Added to OpenAPI schema (v1.2.0), Switch node, Code node, and Respond node in main workflow.
+- **Compare & Update KB (Doc Refresh)**: `last_updated` field now preserved in `processedDocs` on update; `completed_at` added to refresh log; inline security docs updated to include `last_updated: "2026-03-05"`.
+- **GPT instructions**: added help-article date accuracy caveat (dates reflect initial crawl, not live Intercom updates); added cross-source dual-call rule for feature+API questions; added `get_refresh_status` usage.
+
+**Hardening pass 2 (2026-03-05) — 9 code-quality improvements (no new services):**
+- Created shared `scripts/utils.py` — `curl_post`, `curl_get_text`, `load_env`/`require_env`, `html_to_text`, and `seed_documents` extracted from duplicated code across all 3 seeder scripts.
+- All 3 seeder scripts refactored to import from `utils.py` — eliminated ~200 lines of duplicated code.
+- `seed_help_articles.py` now uses `seed_documents()` — batch_size later fixed to 500 (see Bug fix pass below).
+- `SEED_SECRET` and `WEBHOOK_URL` moved from hardcoded constants (3 files) to `.env` — single source of truth, loaded via `require_env()`.
+- `.gitignore` updated to exclude `__pycache__/` and `*.pyc`.
+- `curl_post` now uses `tempfile.NamedTemporaryFile` instead of hardcoded `/tmp/` paths — eliminates race conditions.
+- Fixed no-op list comprehension in `seed_api_docs.py` — query params now properly grouped (enabled first, disabled second).
+- Added "Zero results — retry before giving up" section to `gpt-instructions.md` — GPT now rephrases queries and tries without source filters before reporting nothing found.
+- Added robust JSON parsing (`_parse_json_response`) — prints response preview on non-JSON errors instead of crashing with an unhelpful `JSONDecodeError`.
+
+**Post-M3 additions (2026-03-05) — `last_updated` + conflict detection:**
+- All 3 scraper scripts now emit `last_updated` per document: `seed_api_docs.py` uses `item.updatedAt` from Postman; `seed_help_articles.py` parses Intercom's relative date string (`articleContent.lastUpdated`) from `__NEXT_DATA__` into an approximate ISO date; `seed_security_docs.py` hardcodes today's date as the review date.
+- `seed_knowledge_base` n8n node: stores `last_updated` field alongside existing schema fields.
+- `search_knowledge_base` n8n node: returns `last_updated` in each result (empty string if unavailable).
+- Doc Refresh workflow: `Scrape API Docs` and `Scrape Help Articles` nodes updated to capture and pass `last_updated` for new articles.
+- GPT instructions: new "Conflicting information" section — calls out conflicts explicitly, lists all sources, defers to most recently updated; falls back to source hierarchy if dates unavailable or tied.
+- `openapi-schema.yaml`: `last_updated` field description updated to reflect availability for all sources.
+
+**Bug fix pass (2026-03-05) — 4 critical fixes from SE simulation testing:**
+- Fixed batch_size bug in `scripts/utils.py`: `seed_knowledge_base` n8n operation replaces all docs for a source per call, so `batch_size=50` was overwriting previous batches (only last batch survived). Changed default from 50 to 500 so all docs go in one call.
+- Re-seeded API docs: all 186 endpoints were missing from KB. Re-seeded in single batch — confirmed 186 docs stored.
+- Enriched security docs (`scripts/seed_security_docs.py`): expanded from bullet-point control names to substantive paragraphs covering SOC 2 Type II (annual audit, NDA report), GDPR (DSARs, DPA), encryption (AES-256, TLS 1.2+), data residency (AWS regions), DR/BCP, incident response, auth/SSO, and subprocessors. 8 docs → 9 docs.
+- Updated Doc Refresh schedule from Sunday 07:00 UTC (midnight MT) to **Sunday 10:00 UTC (3:00 AM MST / 4:00 AM MDT)**.
+- KB state after fixes: 379 total documents (186 api_docs + 184 help_articles + 9 security_docs).
 
 ---
 
-### Session 6 — Weekly Digest Email
+### Milestone 4 — Slack Product Channel Monitoring
 
-**Goal:** Autonomous weekly email summarizing what changed across all Oracle data sources.
+**Status:** Future Enhancement — requires workspace admin approval for the myAgent Slack app and a bot token (xoxb-).
 
-**Steps:**
-1. Create n8n workflow `Limble Oracle — Weekly Digest` with Schedule Trigger (weekly, Monday 7 AM MT)
-2. Aggregate data from all sources:
-   - API doc changes (diff from previous week's fetch, if detectable)
-   - Confluence pages recently updated
-   - Jira tickets completed in the last 7 days
-   - Slack product channel highlights
-3. Format into a clean HTML email
-4. Send via Gmail to Ken (and optionally a distribution list)
+---
 
-**Notes:**
-- This workflow runs autonomously — not triggered by GPT
-- Uses the same Gmail OAuth credential as myAgent
-- Consider adding a `get_weekly_digest` operation to the main webhook so GPT can also retrieve the latest digest on demand
+### Milestone 5 — Weekly Digest Email
+
+**Status:** Future Enhancement — autonomous weekly email summarizing changes across all Oracle data sources.
 
 ---
 
 ## Use Cases (reference)
 
-1. **"How do I use the assets API?"** → `lookup_api_docs` with query about assets endpoint
-2. **"What shipped this week?"** → `get_recent_releases` for last 7 days
-3. **"Find me the Confluence page about X"** → `search_confluence` by keyword
-4. **"What's the status of [epic]?"** → `get_epic_status` with epic key
-5. **"What's happening in #product-updates?"** → `get_channel_summary` for that channel
+1. **"How do I use the assets API?"** → `search_knowledge_base` with source filter `api_docs`
+2. **"How does preventive maintenance work in Limble?"** → `search_knowledge_base` (searches help articles + API docs)
+3. **"What does Limble's SOC 2 status look like?"** → `search_knowledge_base` with source filter `security_docs`
+4. **"Find me the Confluence page about X"** → `search_confluence` by keyword
+5. **"Refresh the knowledge base"** → `refresh_knowledge_base` manual trigger
 6. **Weekly digest email** → autonomous, no user prompt needed
 
 ---
@@ -394,4 +509,6 @@ with open('/tmp/payload.json', 'w') as f:
 - Never ask the user to wire credentials manually in the n8n UI — get the credential ID from the browser URL and do it via API PUT
 - Never ask the user to manually set anything in n8n that can be done via the API — always try the API first
 - GCP OAuth client is set up permanently — do not ask about it or suggest regenerating tokens
-- For API docs RAG: chunk documents at logical boundaries (endpoint, section), not arbitrary character counts — better retrieval quality
+- For knowledge base: chunk documents at logical boundaries (endpoint, section), not arbitrary character counts — better retrieval quality
+- **No new external service accounts** — org policy. All infrastructure must use existing services (n8n, Atlassian, Google Workspace, ChatGPT). No Pinecone, Supabase, Qdrant, etc.
+- **No additional billing** — OpenAI API key exists but has no billing enabled. Use keyword search (TF-IDF), not embeddings. ChatGPT (covered by existing subscription) handles semantic understanding
