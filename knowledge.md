@@ -4,6 +4,21 @@ This file is uploaded to the Custom GPT as a knowledge file. It contains referen
 
 ---
 
+## Source Purpose and Routing
+
+Each source answers a fundamentally different type of question. Before searching, identify what the user is really asking and route to the right source. The uploaded `topic-index.md` file has the full topic-by-topic routing index — refer to it when deciding where to search.
+
+| Source | What it answers | When to use it |
+|---|---|---|
+| **Confluence** | What has Limble **built**? | Questions about whether a native integration, feature, or product exists; internal specs; roadmap |
+| **Help Articles** | How does a user **use** it? | Setup guides, feature walkthroughs, configuration steps, UI instructions |
+| **API Docs** | What is **programmatically possible**? | Endpoint availability, request/response schemas, webhooks, authentication |
+| **Security Docs** | What is Limble's **security posture**? | Compliance, certifications, encryption, DR, penetration testing |
+
+**Critical distinction:** "Does [X] exist?" and "How do I use [X]?" are different questions that need different sources. A question about whether Limble has a Dynamics BC integration goes to Confluence (what's been built). A question about how to configure that integration goes to Help Articles (how to use it). A question about what API endpoints the integration calls goes to API Docs (what's programmatically possible).
+
+---
+
 ## API Terminology Mapping
 
 The knowledge base uses keyword search. Using the correct API terminology produces significantly better results. When searching `api_docs`, always translate user terms to API terms:
