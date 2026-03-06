@@ -171,6 +171,7 @@ Architecture: Custom GPT with GPT Actions → n8n webhooks → third-party servi
 |---|---|---|---|
 | V2adW0EuNIIDwr1i | Limble Oracle — Main Webhook | [Open in n8n](https://limble.app.n8n.cloud/workflow/V2adW0EuNIIDwr1i) | **Active** — Webhook: `https://limble.app.n8n.cloud/webhook/limble-oracle` |
 | 4LOYUPqO4hlHrPDm | Limble Oracle — Doc Refresh | [Open in n8n](https://limble.app.n8n.cloud/workflow/4LOYUPqO4hlHrPDm) | **Active** — Schedule: Sunday 10:00 UTC (3:00 AM MST / 4:00 AM MDT). Webhook: `https://limble.app.n8n.cloud/webhook/doc-refresh` |
+| ZJGBHkpP8tuLRh9f | Limble Oracle — Analytics | [Open in n8n](https://limble.app.n8n.cloud/workflow/ZJGBHkpP8tuLRh9f) | **Active** — Webhook: `https://limble.app.n8n.cloud/webhook/limble-oracle-analytics` |
 | TBD | Limble Oracle — Weekly Digest (weekly cron) | — | To be created (Session 6) |
 
 ---
@@ -335,6 +336,8 @@ with open('/tmp/payload.json', 'w') as f:
 - `search_confluence` — search Confluence by keyword
 - `get_confluence_page` — retrieve full Confluence page by ID or title
 - `refresh_knowledge_base` — manual trigger to re-scrape and re-embed knowledge sources
+- `get_refresh_status` — return last refresh status
+- `get_usage_stats` — usage analytics (sessions, questions per session, trends)
 
 ---
 
@@ -472,6 +475,53 @@ Completed:
 - Updated Doc Refresh schedule from Sunday 07:00 UTC (midnight MT) to **Sunday 10:00 UTC (3:00 AM MST / 4:00 AM MDT)**.
 - KB state after fixes: 379 total documents (186 api_docs + 184 help_articles + 9 security_docs).
 
+**Response payload optimization (2026-03-05) — fixed "Error in message stream" in ChatGPT:**
+- **Root cause:** Complex questions caused ChatGPT to make 3-4 sequential action calls. Combined response payloads (~37KB) plus whitespace-heavy content from HTML-to-text conversion overwhelmed ChatGPT's response generation, causing "Something went wrong" and "Error in message stream" errors. n8n webhook itself returned 200 OK for all calls — failure was ChatGPT-side.
+- **Fix 1:** Reduced `MAX_CONTENT_LENGTH` in Search Knowledge Base node from 1500 → 1000 chars per result.
+- **Fix 2:** Added whitespace cleanup before truncation — collapses consecutive spaces/tabs, reduces excessive newlines (`(\n\s*){3,}` → `\n\n`), trims leading whitespace from lines. Whitespace waste dropped from 12-18% to 2-6%.
+- **Result:** Per-call response size dropped from ~9.2KB to ~6.3KB (31% smaller). ChatGPT now completes multi-call questions without stream errors.
+
+---
+
+### Enhancement — Usage Analytics (2026-03-05)
+
+**Goal:** Track usage to demonstrate adoption to leadership. Log sessions and questions per session, expose via `get_usage_stats` operation.
+
+**Architecture:**
+- Dedicated analytics workflow (`Limble Oracle — Analytics`, ID: `ZJGBHkpP8tuLRh9f`) with its own `staticData` — avoids fetching the full KB (~379 docs) on every analytics write.
+- Main webhook's Parse & Validate node fires an HTTP POST to the analytics webhook on every non-meta operation, extracting `openai-conversation-id` and `openai-ephemeral-user-id` from ChatGPT request headers.
+- Analytics webhook has two operations: `log_event` (append event, prune >90 days) and `get_stats` (compute metrics for a given period).
+- Main webhook exposes `get_usage_stats` operation that proxies to the analytics webhook.
+
+**Event schema** (stored in analytics workflow `staticData.events[]`):
+- `ts` — ISO 8601 timestamp
+- `cid` — conversation ID (session grouping)
+- `uid` — ephemeral user ID (anonymized unique user counts)
+- `op` — operation name
+- `src` — source filter (for KB searches)
+
+**Metrics returned by `get_usage_stats`** (with optional `period` parameter: `today`, `this_week`, `this_month`, `this_year`, `all`):
+- Total sessions (unique conversation IDs)
+- Total questions (webhook calls)
+- Average questions per session
+- Unique users
+- Average session duration (minutes)
+- Operation breakdown (count per operation type)
+- Source breakdown (count per KB source filter)
+- Busiest day of week
+- Trend (current vs previous period comparison)
+
+**Completed:**
+- Analytics workflow created and activated (ID: `ZJGBHkpP8tuLRh9f`, webhook: `https://limble.app.n8n.cloud/webhook/limble-oracle-analytics`)
+- Main webhook updated: Parse & Validate logs events, `get_usage_stats` switch branch + Code node + Respond node added
+- Unknown Operation handler updated to list `get_usage_stats`
+- OpenAPI schema updated to v1.3.0: `get_usage_stats` operation, `period` parameter, response fields
+- GPT instructions updated with `get_usage_stats` usage guidance
+- Setup script: `scripts/setup_analytics.py`
+- End-to-end tested: log_event, get_stats, get_usage_stats via main webhook all confirmed working
+- Operations excluded from logging: `ping`, `get_usage_stats`, `seed_knowledge_base`
+- 90-day rolling retention with auto-pruning on each write
+
 ---
 
 ### Milestone 4 — Slack Product Channel Monitoring
@@ -493,7 +543,8 @@ Completed:
 3. **"What does Limble's SOC 2 status look like?"** → `search_knowledge_base` with source filter `security_docs`
 4. **"Find me the Confluence page about X"** → `search_confluence` by keyword
 5. **"Refresh the knowledge base"** → `refresh_knowledge_base` manual trigger
-6. **Weekly digest email** → autonomous, no user prompt needed
+6. **"How many times has Oracle been used this month?"** → `get_usage_stats` with period `this_month`
+7. **Weekly digest email** → autonomous, no user prompt needed
 
 ---
 
